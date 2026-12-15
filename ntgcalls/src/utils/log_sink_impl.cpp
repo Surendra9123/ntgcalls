@@ -5,6 +5,8 @@
 #include <ntgcalls/utils/log_sink_impl.hpp>
 
 #include <charconv>
+#include <cstdlib>
+#include <string_view>
 #include <rtc_base/ref_counted_object.h>
 
 namespace ntgcalls::utils {
@@ -17,13 +19,27 @@ namespace ntgcalls::utils {
         thread_ = wrtc::utils::SafeThread::Create();
         thread_->SetName("LogSink", nullptr);
         thread_->Start();
-#ifdef DEBUG
-        webrtc::LogMessage::LogToDebug(webrtc::LS_VERBOSE);
-#else
-        webrtc::LogMessage::LogToDebug(webrtc::LS_INFO);
-#endif
+        webrtc::LogMessage::LogToDebug(webrtc::LS_NONE);
         webrtc::LogMessage::SetLogToStderr(false);
-        webrtc::LogMessage::AddLogToStream(this, webrtc::LS_VERBOSE);
+        webrtc::LogMessage::AddLogToStream(this, min_severity());
+    }
+
+    webrtc::LoggingSeverity LogSink::min_severity() {
+        const char* value = std::getenv("NTGCALLS_LOG_LEVEL");
+        const std::string_view level = value ? value : "";
+        if (level == "verbose" || level == "debug") {
+            return webrtc::LS_VERBOSE;
+        }
+        if (level == "info") {
+            return webrtc::LS_INFO;
+        }
+        if (level == "error") {
+            return webrtc::LS_ERROR;
+        }
+        if (level == "none") {
+            return webrtc::LS_NONE;
+        }
+        return webrtc::LS_WARNING;
     }
 
     LogSink::~LogSink() {

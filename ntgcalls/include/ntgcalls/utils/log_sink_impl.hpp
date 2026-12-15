@@ -50,6 +50,8 @@ namespace ntgcalls::utils {
         static void un_ref();
 
     private:
+        static webrtc::LoggingSeverity min_severity();
+
         static Level parse_severity(webrtc::LoggingSeverity severity);
 
         static bool parse_message(const std::string& message, std::string& file_name, std::string& extension, uint32_t& line_number, std::string& body);
