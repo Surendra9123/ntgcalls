@@ -6,6 +6,10 @@ on:
     branches: [ shraddha-quiet-logs ]
   workflow_dispatch:
 
+env:
+  OPENH264_VERSION: "2.7.0"
+  OPENH264_PREFIX: /opt/openh264
+
 jobs:
   wheel:
     runs-on: ubuntu-latest
@@ -18,6 +22,22 @@ jobs:
         with:
           submodules: recursive
 
+      - name: Build OpenH264 with its x86 assembly enabled
+        run: |
+          set -eux
+          command -v nasm || dnf install -y nasm || yum install -y nasm
+          python3 -m pip install meson ninja
+          export NINJA="$(python3 -c 'import ninja, os; print(os.path.join(ninja.BIN_DIR, "ninja"))')"
+          git clone --depth 1 --branch "v${OPENH264_VERSION}" https://github.com/cisco/openh264.git /tmp/openh264
+          cd /tmp/openh264
+          sed -i "/elif cpu_family == 'x86_64'/,/elif cpu_family == 'arm'/ s/add_project_arguments('-DHAVE_AVX2', language: 'cpp')/add_project_arguments('-DHAVE_AVX2', '-DX86_ASM', language: 'cpp')/" meson.build
+          grep -q "add_project_arguments('-DHAVE_AVX2', '-DX86_ASM', language: 'cpp')" meson.build
+          python3 -m mesonbuild.mesonmain setup build --default-library=static --buildtype=release --libdir=lib --prefix="${OPENH264_PREFIX}" -Dtests=disabled
+          "$NINJA" -C build install
+          calls=$(nm "${OPENH264_PREFIX}/lib/libopenh264.a" | grep -cE " U \w+_(sse2|ssse3|sse41|avx2)$" || true)
+          echo "C++ calls into the SIMD routines: ${calls}"
+          test "${calls}" -gt 20
+
       - name: Install cibuildwheel
         run: python3 -m pip install "git+https://github.com/pytgcalls/cibuildwheel.git" setuptools
 
@@ -26,11 +46,48 @@ jobs:
         env:
           CIBW_BUILD: cp314-manylinux_x86_64
           CIBW_CONTAINER_ENGINE: none
-          CIBW_ENVIRONMENT: "PYPI_TAGS=1"
+          CIBW_ENVIRONMENT: "PYPI_TAGS=1 OPENH264_PREBUILT_DIR=/opt/openh264"
           CIBW_TEST_COMMAND: python -m unittest discover -s {package}/tests
+
+      - name: Check the wheel links the SIMD encoder
+        run: |
+          set -eux
+          mkdir -p /tmp/check && cd /tmp/check
+          python3 -m zipfile -e "$GITHUB_WORKSPACE"/wheelhouse/*.whl .
+          simd=$(nm ntgcalls*.so | grep -cE "(Wels|Deblock|Mc|Sad|Satd|Dct)\w*_(sse2|ssse3|sse41|avx2)$" || true)
+          echo "OpenH264 SIMD functions linked: ${simd}"
+          test "${simd}" -gt 20
 
       - uses: actions/upload-artifact@v7
         with:
           name: ntgcalls-cp314-linux-x86_64
           path: ./wheelhouse/*.whl
           if-no-files-found: error
+
+  release:
+    needs: wheel
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: ntgcalls-cp314-linux-x86_64
+          path: wheelhouse
+
+      - name: Pick the release tag
+        id: tag
+        run: |
+          wheel=$(ls wheelhouse/*.whl | head -1)
+          version=$(basename "$wheel" | cut -d- -f2)
+          echo "name=v${version}-shraddha.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          target_commitish: ${{ github.sha }}
+          name: ${{ steps.tag.outputs.name }}
+          body: Built from ${{ github.sha }} on branch ${{ github.ref_name }}.
+          files: wheelhouse/*.whl
+          prerelease: true
