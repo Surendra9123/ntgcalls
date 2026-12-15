@@ -14,7 +14,74 @@ This branch is [ntgcalls](https://github.com/pytgcalls/ntgcalls) 3.0.7 with CPU 
 Baseline: the official `ntgcalls==3.0.7` wheel from PyPI. The numbers below are written by CI on every push to this branch.
 
 <!-- shraddha-benchmark:start -->
-No results yet.
+Wheel measured: [v3.0.7-shraddha.3](https://github.com/Surendra9123/ntgcalls/releases/tag/v3.0.7-shraddha.3), built from 859a47a.
+
+Measured by [this GitHub Actions run](https://github.com/Surendra9123/ntgcalls/actions/runs/49486092315).
+
+Runner: AMD EPYC 9V74 80-Core Processor, 4 vCPUs, Linux 7.0.0-1020-azure, Python 3.14.10, ffmpeg version 8.0.1-3ubuntu2. Each figure is the median of 3 runs of 30 s after a 10 s warm-up; CPU is in percent of one core.
+
+| Scenario | pypi 3.0.7 sender CPU | shraddha sender CPU | Change | pypi 3.0.7 whole process | shraddha whole process | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Audio only (48 kHz stereo) | 1.1% | 0.9% | -18% | 1.7% | 1.4% | -18% |
+| Audio + 854x480 @ 30 fps | 12.5% | 6.7% | -46% | 16.9% | 11.2% | -34% |
+| Audio + 1280x720 @ 30 fps | 22.0% | 11.8% | -46% | 28.5% | 18.3% | -36% |
+
+Sender CPU is the encoder, frame reader and log sink threads, the work a bot pays for each stream. The whole process also includes the network thread and the test receiver decoding the stream, which are the same code in both builds.
+
+<details><summary>Audio only (48 kHz stereo): per-thread breakdown</summary>
+
+| Thread group | pypi 3.0.7 | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 0.0% | 0.0% | – |
+| Audio encoder | 0.5% | 0.6% | +6% |
+| Frame reader | 0.3% | 0.3% | +11% |
+| Log sink | 0.3% | 0.0% | -100% |
+| Network | 0.6% | 0.5% | -12% |
+| Test receiver (decode) | 0.0% | 0.0% | – |
+| Other | 0.0% | 0.0% | – |
+| Context switches per second | 391 | 358 | -9% |
+
+</details>
+
+<details><summary>Audio + 854x480 @ 30 fps: per-thread breakdown</summary>
+
+| Thread group | pypi 3.0.7 | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 10.1% | 5.1% | -50% |
+| Audio encoder | 0.5% | 0.5% | +0% |
+| Frame reader | 1.3% | 1.1% | -15% |
+| Log sink | 0.6% | 0.0% | -100% |
+| Network | 1.6% | 1.5% | -8% |
+| Test receiver (decode) | 2.8% | 2.9% | +2% |
+| Other | 0.0% | 0.0% | – |
+| Context switches per second | 892 | 715 | -20% |
+| Video received | 854x480 @ 29.6 fps | 854x480 @ 29.6 fps | |
+| Encoder time per delivered frame | 3.41 ms | 1.72 ms | -49% |
+
+</details>
+
+<details><summary>Audio + 1280x720 @ 30 fps: per-thread breakdown</summary>
+
+| Thread group | pypi 3.0.7 | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 18.2% | 9.1% | -50% |
+| Audio encoder | 0.5% | 0.5% | -6% |
+| Frame reader | 2.6% | 2.1% | -18% |
+| Log sink | 0.6% | 0.0% | -100% |
+| Network | 1.8% | 1.7% | -4% |
+| Test receiver (decode) | 4.8% | 4.7% | -1% |
+| Other | 0.0% | 0.0% | – |
+| Context switches per second | 960 | 739 | -23% |
+| Video received | 1280x720 @ 30.0 fps | 1280x720 @ 30.0 fps | |
+| Encoder time per delivered frame | 6.07 ms | 3.04 ms | -50% |
+
+</details>
+
+Install this wheel:
+
+```bash
+pip install --force-reinstall --no-deps https://github.com/Surendra9123/ntgcalls/releases/download/v3.0.7-shraddha.3/ntgcalls-3.0.7-cp314-cp314-manylinux_2_28_x86_64.whl
+```
 <!-- shraddha-benchmark:end -->
 
 ### How it is measured
