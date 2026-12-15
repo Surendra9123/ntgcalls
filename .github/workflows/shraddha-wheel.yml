@@ -4,11 +4,13 @@ permissions:
 on:
   push:
     branches: [ shraddha-quiet-logs ]
+    paths-ignore: [ README.md ]
   workflow_dispatch:
 
 env:
   OPENH264_VERSION: "2.7.0"
   OPENH264_PREFIX: /opt/openh264
+  BASELINE_VERSION: "3.0.7"
 
 jobs:
   wheel:
@@ -64,12 +66,63 @@ jobs:
           path: ./wheelhouse/*.whl
           if-no-files-found: error
 
+  benchmark:
+    needs: wheel
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Install ffmpeg
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: ntgcalls-cp314-linux-x86_64
+          path: wheels/shraddha
+
+      - name: Fetch the official wheel
+        run: |
+          python -m pip download --no-deps --only-binary=:all: "ntgcalls==${BASELINE_VERSION}" -d wheels/pypi
+
+      - name: Unpack both builds
+        run: |
+          for build in pypi shraddha; do
+            python -m zipfile -e wheels/$build/*.whl builds/$build
+            sha256sum wheels/$build/*.whl
+          done
+
+      - name: Compare CPU use
+        env:
+          BENCHMARK_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          python -I benchmarks/cpu_compare.py \
+            --build "pypi ${BASELINE_VERSION}=$(ls builds/pypi/ntgcalls*.so)" \
+            --build "shraddha=$(ls builds/shraddha/ntgcalls*.so)" \
+            --json benchmark.json --markdown benchmark.md
+          cat benchmark.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: benchmark-results
+          path: |
+            benchmark.json
+            benchmark.md
+          if-no-files-found: error
+
   release:
     needs: wheel
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      tag: ${{ steps.tag.outputs.name }}
     steps:
       - uses: actions/download-artifact@v7
         with:
@@ -91,3 +144,52 @@ jobs:
           body: Built from ${{ github.sha }} on branch ${{ github.ref_name }}.
           files: wheelhouse/*.whl
           prerelease: true
+
+  readme:
+    needs: [ benchmark, release ]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_name }}
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: benchmark-results
+          path: results
+
+      - name: Put the results in the README
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          python3 - <<'PY'
+          import os
+          repo, sha, tag = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_SHA"], os.environ["RELEASE_TAG"]
+          wheel = f"ntgcalls-{os.environ['BASELINE_VERSION']}-cp314-cp314-manylinux_2_28_x86_64.whl"
+          block = (
+              f"Wheel measured: [{tag}](https://github.com/{repo}/releases/tag/{tag}), built from {sha[:7]}.\n\n"
+              + open("results/benchmark.md").read()
+              + f"\nInstall this wheel:\n\n```bash\npip install --force-reinstall --no-deps "
+              f"https://github.com/{repo}/releases/download/{tag}/{wheel}\n```\n"
+          )
+          start, end = "<!-- shraddha-benchmark:start -->", "<!-- shraddha-benchmark:end -->"
+          readme = open("README.md").read()
+          before, rest = readme.split(start, 1)
+          after = rest.split(end, 1)[1]
+          open("README.md", "w").write(before + start + "\n" + block + end + after)
+          PY
+
+      - name: Commit the README
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -m "Update CPU comparison from run ${{ github.run_number }} [skip ci]"
+          git pull --rebase origin "${{ github.ref_name }}"
+          git push origin "HEAD:${{ github.ref_name }}"

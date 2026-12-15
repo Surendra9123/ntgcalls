@@ -1,3 +1,57 @@
+# ntgcalls: Shraddha build
+
+This branch is [ntgcalls](https://github.com/pytgcalls/ntgcalls) 3.0.7 with CPU fixes for bots that stream music and video into Telegram voice chats. The Python API is unchanged, so it is a drop-in replacement for `ntgcalls==3.0.7`.
+
+## What changed
+
+1. **SIMD H.264 encoder.** OpenH264's meson build defines `X86_ASM` only for C sources. The encoder is C++, so its SSE2/AVX2 routines are assembled and then dropped at link time ([cisco/openh264#4088](https://github.com/cisco/openh264/issues/4088)), and the official wheels encode video with the plain C code. This build compiles OpenH264 2.7.0 with `X86_ASM` for C++ as well, and CI fails if the SIMD routines are not linked.
+2. **Quiet WebRTC log sink.** Upstream subscribes to every WebRTC log line at verbose level and hands each one to Python on the `LogSink` thread, which creates and destroys a Python thread state per line, only for Python's default WARNING level to drop it. This build subscribes at warning level. Set `NTGCALLS_LOG_LEVEL` to `verbose`, `info`, `error` or `none` to change that.
+3. **1 MiB ffmpeg pipe.** The shell reader enlarges the pipe from ffmpeg from 64 KiB to 1 MiB. For a 480p30 stream that cuts reads from about 400 to 70 a second.
+4. **Fewer frame copies.** Read buffers are no longer zero-filled before being overwritten, and each raw video frame is copied once into WebRTC's I420 buffer instead of three times.
+
+## CPU comparison
+
+Baseline: the official `ntgcalls==3.0.7` wheel from PyPI. The numbers below are written by CI on every push to this branch.
+
+<!-- shraddha-benchmark:start -->
+No results yet.
+<!-- shraddha-benchmark:end -->
+
+### How it is measured
+
+[`benchmarks/cpu_compare.py`](benchmarks/cpu_compare.py) sets up a loopback P2P call between two `NTgCalls` instances in one process, so no Telegram account is needed. The sender streams ffmpeg test sources the way a music bot does: 48 kHz stereo s16le, and raw yuv420p video piped without `-re`. The receiver decodes the stream, which shows that both builds delivered the same resolution and frame rate. Each measurement runs in a fresh process; after a warm-up, the CPU time of every thread is sampled. Builds alternate between rounds, and the median of the rounds is reported.
+
+The benchmark runs as a job in [this workflow](.github/workflows/shraddha-wheel.yml), on a standard GitHub-hosted runner. Each run's report is in its job summary, and its JSON is attached as an artifact. To run it yourself:
+
+```bash
+pip download --no-deps ntgcalls==3.0.7 -d pypi
+python -m zipfile -e pypi/ntgcalls-*.whl pypi/x
+python -m zipfile -e path/to/shraddha.whl shraddha/x
+python benchmarks/cpu_compare.py --build pypi=$(ls pypi/x/ntgcalls*.so) --build shraddha=$(ls shraddha/x/ntgcalls*.so)
+```
+
+## Running as root
+
+WebRTC asks for realtime `SCHED_FIFO` priority for its threads. This only works with `CAP_SYS_NICE`, which a root process outside a container has. With it, every encoder and reader thread runs as realtime, and the kernel spends time moving them between CPUs (`pull_rt_task` and `push_rt_task` contending on run-queue locks). WebRTC ignores a refused priority request, so dropping the capability is safe; the benchmark runner and most containers already run without it. If your bot runs as root, start it with:
+
+```bash
+capsh --drop=cap_sys_nice -- -c 'python3 -m yourbot'
+```
+
+or set `CapabilityBoundingSet=~CAP_SYS_NICE` in its systemd unit.
+
+## Install
+
+Wheels are built for CPython 3.14 on Linux x86_64 (manylinux_2_28). Every push to `shraddha-quiet-logs` publishes one as a [prerelease](https://github.com/Surendra9123/ntgcalls/releases); the results above name the exact wheel they measured.
+
+```bash
+pip install --force-reinstall --no-deps https://github.com/Surendra9123/ntgcalls/releases/download/<tag>/ntgcalls-3.0.7-cp314-cp314-manylinux_2_28_x86_64.whl
+```
+
+The upstream README follows.
+
+---
+
 <img src="https://raw.githubusercontent.com/pytgcalls/ntgcalls/master/.github/images/banner.png" alt="pytgcalls logo" />
 <p align="center">
     <b>A Native Implementation of Telegram Calls in a seamless way.</b>
