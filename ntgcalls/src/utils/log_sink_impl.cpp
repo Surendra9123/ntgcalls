@@ -4,9 +4,32 @@
 
 #include <ntgcalls/utils/log_sink_impl.hpp>
 
+#include <algorithm>
+#include <cstdlib>
+#include <string_view>
 #include <rtc_base/ref_counted_object.h>
 
 namespace ntgcalls::utils {
+    namespace {
+        webrtc::LoggingSeverity min_severity() {
+            const char* value = std::getenv("NTGCALLS_LOG_LEVEL");
+            const std::string_view level = value ? value : "";
+            if (level == "verbose" || level == "debug") {
+                return webrtc::LS_VERBOSE;
+            }
+            if (level == "info") {
+                return webrtc::LS_INFO;
+            }
+            if (level == "error") {
+                return webrtc::LS_ERROR;
+            }
+            if (level == "none") {
+                return webrtc::LS_NONE;
+            }
+            return webrtc::LS_WARNING;
+        }
+    }
+
     std::mutex LogSink::mutex_{};
     uint32_t LogSink::references_ = 0;
     wrtc::utils::synchronized_callback<void(LogSink::LogMessage)> LogSink::on_log_message_{};
@@ -74,8 +97,9 @@ namespace ntgcalls::utils {
         auto forwarder = std::make_unique<LogForwarder>();
         const auto installed = forwarder.get();
         webrtc::LoggingConfig config;
-        config.set_min_severity(webrtc::LS_VERBOSE);
-        config.set_debug_severity(kDebugSeverity);
+        const auto severity = min_severity();
+        config.set_min_severity(severity);
+        config.set_debug_severity(std::max(kDebugSeverity, severity));
         config.set_log_to_stderr(false);
         config.AddSink(std::move(forwarder));
         if (!webrtc::InitializeLogging(std::move(config))) {
