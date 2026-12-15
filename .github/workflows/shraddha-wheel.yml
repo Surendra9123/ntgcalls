@@ -1,0 +1,36 @@
+name: Build patched wheel (cp314 linux x86_64)
+permissions:
+  contents: read
+on:
+  push:
+    branches: [ shraddha-quiet-logs ]
+  workflow_dispatch:
+
+jobs:
+  wheel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    container:
+      image: ghcr.io/pytgcalls/ntgcalls/manylinux-x86_64:latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install cibuildwheel
+        run: python3 -m pip install "git+https://github.com/pytgcalls/cibuildwheel.git" setuptools
+
+      - name: Build wheel
+        run: python3 -m cibuildwheel --output-dir wheelhouse
+        env:
+          CIBW_BUILD: cp314-manylinux_x86_64
+          CIBW_CONTAINER_ENGINE: none
+          CIBW_ENVIRONMENT: "PYPI_TAGS=1"
+          CIBW_TEST_COMMAND: python -m unittest discover -s {package}/tests
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ntgcalls-cp314-linux-x86_64
+          path: ./wheelhouse/*.whl
+          if-no-files-found: error
