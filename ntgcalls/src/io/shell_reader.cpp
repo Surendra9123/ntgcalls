@@ -7,6 +7,7 @@
 #include <boost/process/v2/windows/default_launcher.hpp>
 #else
 #include <csignal>
+#include <fcntl.h>
 #include <unistd.h>
 #include <boost/process/v2/posix/vfork_launcher.hpp>
 #endif
@@ -56,6 +57,9 @@ namespace ntgcalls::io {
             shell_process_ = bp::process(executor, cmd.exe(), cmd.args(), bp::process_stdio{nullptr, std_out_, {}}, JobAssignment(job_));
 #else
             shell_process_ = bp::posix::vfork_launcher()(executor, cmd.exe(), cmd.args(), bp::process_stdio{nullptr, std_out_, {}}, ProcessGroup());
+#if defined(__linux__) && defined(F_SETPIPE_SZ)
+            (void) ::fcntl(std_out_.native_handle(), F_SETPIPE_SZ, 1 << 20);
+#endif
 #endif
         } catch (std::runtime_error& e) {
             throw ShellError(e.what());
