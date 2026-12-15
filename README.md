@@ -1,3 +1,122 @@
+# ntgcalls: Shraddha build
+
+This fork is upstream [ntgcalls](https://github.com/pytgcalls/ntgcalls) `master` with CPU fixes for bots that stream music and video into Telegram voice chats. The Python API is unchanged. `master` is the fork's only branch: upstream's `master` plus three commits, rebased when upstream moves.
+
+py-tgcalls 3.x needs `ntgcalls<4`. For it, use the `v3.0.7-shraddha.*` [releases](https://github.com/Surendra9123/ntgcalls/releases), which carry the same fixes on top of 3.0.7.
+
+## What changed
+
+1. **SIMD H.264 encoder.** OpenH264's meson build defines `X86_ASM` only for C sources. The encoder is C++, so its SSE2/AVX2 routines are assembled and then dropped at link time ([cisco/openh264#4088](https://github.com/cisco/openh264/pull/4088)), and the official wheels encode video with the plain C code. This build compiles OpenH264 with `X86_ASM` for C++ as well, and CI fails if the SIMD routines are not linked.
+2. **Quiet WebRTC log sink.** Upstream sets WebRTC's logging to verbose and hands every line to Python on the `LogSink` thread, only for Python's default WARNING level to drop it. This build starts at warning level. Set `NTGCALLS_LOG_LEVEL` to `verbose`, `info`, `error` or `none` before importing ntgcalls to change that.
+3. **1 MiB ffmpeg pipe.** The shell stream enlarges the pipe from ffmpeg from 64 KiB to 1 MiB. For a 480p30 stream that cuts reads from about 400 to 70 a second.
+4. **Fewer frame copies.** Read buffers are no longer zero-filled before being overwritten, large raw frames are read straight into their own buffer instead of being copied out of a batch, and each raw video frame is copied once into WebRTC's I420 buffer instead of twice.
+5. **Opus passthrough mute fix.** Upstream keeps queueing Opus packets while a passthrough stream is muted and plays them after unmute, so the stream falls behind by however long it was muted. This build drops packets older than 300 ms and caps the queue at 100 packets.
+
+Items 3 and 4 are proposed upstream in [pytgcalls/ntgcalls#111](https://github.com/pytgcalls/ntgcalls/pull/111).
+
+## CPU comparison
+
+Baseline: stock upstream, built in the same workflow from the upstream commit this branch is based on, with upstream's own OpenH264. The numbers below are written by CI on every push to `master`.
+
+<!-- shraddha-benchmark:start -->
+Wheel measured: [v4.0.0rc1-shraddha.7](https://github.com/Surendra9123/ntgcalls/releases/tag/v4.0.0rc1-shraddha.7), built from c070714.
+
+Measured by [this GitHub Actions run](https://github.com/Surendra9123/ntgcalls/actions/runs/49496976611).
+
+Runner: AMD EPYC 7763 64-Core Processor, 4 vCPUs, Linux 7.0.0-1020-azure, Python 3.14.10, ffmpeg version 8.0.1-3ubuntu2. Each figure is the median of 3 runs of 30 s after a 10 s warm-up; CPU is in percent of one core.
+
+| Scenario | upstream e06650b sender CPU | shraddha sender CPU | Change | upstream e06650b whole process | shraddha whole process | Change |
+|---|---:|---:|---:|---:|---:|---:|
+| Audio only (48 kHz stereo) | 1.7% | 1.3% | -20% | 2.2% | 1.9% | -18% |
+| Audio + 854x480 @ 30 fps | 16.8% | 9.5% | -43% | 22.5% | 15.3% | -32% |
+| Audio + 1280x720 @ 30 fps | 28.5% | 16.0% | -44% | 37.4% | 24.6% | -34% |
+
+Sender CPU is the encoder, frame reader and log sink threads, the work a bot pays for each stream. The whole process also includes the network thread and the test receiver decoding the stream, which are the same code in both builds.
+
+<details><summary>Audio only (48 kHz stereo): per-thread breakdown</summary>
+
+| Thread group | upstream e06650b | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 0.0% | 0.0% | – |
+| Audio encoder | 1.0% | 1.0% | -0% |
+| Frame reader | 0.3% | 0.3% | +0% |
+| Log sink | 0.3% | 0.0% | -100% |
+| Network | 0.6% | 0.5% | -11% |
+| Test receiver (decode) | 0.0% | 0.0% | – |
+| Other | 0.0% | 0.0% | – |
+| Context switches per second | 398 | 370 | -7% |
+
+</details>
+
+<details><summary>Audio + 854x480 @ 30 fps: per-thread breakdown</summary>
+
+| Thread group | upstream e06650b | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 13.2% | 7.1% | -46% |
+| Audio encoder | 1.0% | 0.9% | -3% |
+| Frame reader | 1.9% | 1.5% | -21% |
+| Log sink | 0.7% | 0.0% | -100% |
+| Network | 1.9% | 1.8% | -7% |
+| Test receiver (decode) | 3.8% | 3.8% | +0% |
+| Other | 0.0% | 0.0% | – |
+| Context switches per second | 865 | 713 | -18% |
+| Video received | 854x480 @ 29.6 fps | 854x480 @ 29.6 fps | |
+| Encoder time per delivered frame | 4.47 ms | 2.40 ms | -46% |
+
+</details>
+
+<details><summary>Audio + 1280x720 @ 30 fps: per-thread breakdown</summary>
+
+| Thread group | upstream e06650b | shraddha | Change |
+|---|---:|---:|---:|
+| Video encoder | 22.9% | 12.1% | -47% |
+| Audio encoder | 1.0% | 1.0% | -0% |
+| Frame reader | 3.8% | 3.0% | -20% |
+| Log sink | 0.8% | 0.0% | -100% |
+| Network | 2.2% | 2.0% | -8% |
+| Test receiver (decode) | 6.7% | 6.5% | -2% |
+| Other | 0.0% | 0.0% | -100% |
+| Context switches per second | 895 | 751 | -16% |
+| Video received | 1280x720 @ 30.0 fps | 1280x720 @ 30.0 fps | |
+| Encoder time per delivered frame | 7.64 ms | 4.02 ms | -47% |
+
+</details>
+
+Install this wheel:
+
+```bash
+pip install --force-reinstall --no-deps https://github.com/Surendra9123/ntgcalls/releases/download/v4.0.0rc1-shraddha.7/ntgcalls-4.0.0rc1-cp314-cp314-manylinux_2_28_x86_64.whl
+```
+<!-- shraddha-benchmark:end -->
+
+### How it is measured
+
+[`benchmarks/cpu_compare.py`](benchmarks/cpu_compare.py) sets up a loopback P2P call between two `NTgCalls` instances in one process, so no Telegram account is needed. The sender streams ffmpeg test sources the way a music bot does: 48 kHz stereo s16le, and raw yuv420p video piped without `-re`, encoded in software at a fixed frame rate. The receiver decodes the stream, which shows that both builds delivered the same resolution and frame rate. Each measurement runs in a fresh process; after a warm-up, the CPU time of every thread is sampled. Builds alternate between rounds, and the median of the rounds is reported.
+
+The benchmark runs as a job in [this workflow](.github/workflows/shraddha-wheel.yml), on a standard GitHub-hosted runner. Each run's report is in its job summary, and its JSON is attached as an artifact. Both wheels of a run are attached to it as artifacts too. To run it yourself:
+
+```bash
+python -m zipfile -e path/to/upstream.whl upstream/x
+python -m zipfile -e path/to/shraddha.whl shraddha/x
+python benchmarks/cpu_compare.py --build upstream=$(ls upstream/x/ntgcalls*.so) --build shraddha=$(ls shraddha/x/ntgcalls*.so)
+```
+
+## Running as root
+
+WebRTC asks for realtime `SCHED_FIFO` priority for its threads. This only works with `CAP_SYS_NICE`, which a root process outside a container has. With it, every encoder and reader thread runs as realtime, and the kernel spends time moving them between CPUs (`pull_rt_task` and `push_rt_task` contending on run-queue locks). WebRTC ignores a refused priority request, so dropping the capability is safe; the benchmark runner and most containers already run without it. If your bot runs as root, start it with:
+
+```bash
+capsh --drop=cap_sys_nice -- -c 'python3 -m yourbot'
+```
+
+or set `CapabilityBoundingSet=~CAP_SYS_NICE` in its systemd unit.
+
+## Install
+
+Wheels are built for CPython 3.14 on Linux x86_64 (manylinux_2_28). Every push to `master` publishes one as a [prerelease](https://github.com/Surendra9123/ntgcalls/releases), and the results above end with the install command for the exact wheel they measured. The upstream README follows.
+
+---
+
 <img src="https://raw.githubusercontent.com/pytgcalls/ntgcalls/master/.github/images/banner.png" alt="pytgcalls logo" />
 <p align="center">
     <b>A Native Implementation of Telegram Calls in a seamless way.</b>
