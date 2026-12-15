@@ -30,7 +30,7 @@ namespace ntgcalls::io {
                 throw EOFError("Reached end of the file");
             }
             source_.seekg(read_chunks_, std::ios::beg);
-            auto file_data = bytes::make_unique_binary(size);
+            auto file_data = bytes::make_unique_binary_for_overwrite(size);
             source_.read(reinterpret_cast<char*>(file_data.get()), size);
             read_chunks_ += size;
             if (source_.eof()) {

@@ -60,7 +60,7 @@ namespace ntgcalls::io {
                                 frames.clear();
                                 for (size_t j = 0; j < max_buffer_size; j++) {
                                     const size_t offset = j * frame_size;
-                                    auto chunk = bytes::make_unique_binary(frame_size);
+                                    auto chunk = bytes::make_unique_binary_for_overwrite(frame_size);
                                     std::memcpy(chunk.get(), data.get() + offset, frame_size);
                                     frames.push_back(std::move(chunk));
                                 }

@@ -47,6 +47,10 @@ namespace bytes {
         return std::make_unique<uint8_t[]>(size);
     }
 
+    inline unique_binary make_unique_binary_for_overwrite(const size_t size) {
+        return unique_binary(new byte[size]);
+    }
+
     template<typename Container>
     binary make_binary(const Container& container) {
         return {container.begin(), container.end()};

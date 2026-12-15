@@ -95,7 +95,7 @@ namespace ntgcalls::io {
 
     void ShellReader::open() {
         run([this](const int64_t size) {
-            auto file_data = bytes::make_unique_binary(size);
+            auto file_data = bytes::make_unique_binary_for_overwrite(size);
             boost::system::error_code ec;
             asio::read(std_out_, asio::buffer(file_data.get(), size), ec);
             if (ec) {
