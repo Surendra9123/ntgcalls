@@ -1,6 +1,6 @@
 # ntgcalls: Shraddha build
 
-This branch is [ntgcalls](https://github.com/pytgcalls/ntgcalls) 3.0.7 with CPU fixes for bots that stream music and video into Telegram voice chats. The Python API is unchanged, so it is a drop-in replacement for `ntgcalls==3.0.7`.
+This fork is [ntgcalls](https://github.com/pytgcalls/ntgcalls) 3.0.7 with CPU fixes for bots that stream music and video into Telegram voice chats. The Python API is unchanged, so it is a drop-in replacement for `ntgcalls==3.0.7`.
 
 ## What changed
 
@@ -11,7 +11,7 @@ This branch is [ntgcalls](https://github.com/pytgcalls/ntgcalls) 3.0.7 with CPU 
 
 ## CPU comparison
 
-Baseline: the official `ntgcalls==3.0.7` wheel from PyPI. The numbers below are written by CI on every push to this branch.
+Baseline: the official `ntgcalls==3.0.7` wheel from PyPI. The numbers below are written by CI on every push to `master`.
 
 <!-- shraddha-benchmark:start -->
 Wheel measured: [v3.0.7-shraddha.3](https://github.com/Surendra9123/ntgcalls/releases/tag/v3.0.7-shraddha.3), built from 859a47a.
@@ -109,13 +109,13 @@ or set `CapabilityBoundingSet=~CAP_SYS_NICE` in its systemd unit.
 
 ## Install
 
-Wheels are built for CPython 3.14 on Linux x86_64 (manylinux_2_28). Every push to `shraddha-quiet-logs` publishes one as a [prerelease](https://github.com/Surendra9123/ntgcalls/releases); the results above name the exact wheel they measured.
+Wheels are built for CPython 3.14 on Linux x86_64 (manylinux_2_28). Every push to `master` publishes one as a [prerelease](https://github.com/Surendra9123/ntgcalls/releases); the results above name the exact wheel they measured.
 
 ```bash
 pip install --force-reinstall --no-deps https://github.com/Surendra9123/ntgcalls/releases/download/<tag>/ntgcalls-3.0.7-cp314-cp314-manylinux_2_28_x86_64.whl
 ```
 
-The upstream README follows.
+Upstream's own `master` is kept in the [`upstream-master`](https://github.com/Surendra9123/ntgcalls/tree/upstream-master) branch. The upstream README follows.
 
 ---
 
